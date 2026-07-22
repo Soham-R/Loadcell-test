@@ -1,3 +1,4 @@
+#line 1 "C:\\CAD\\Summer\\Pre-grinding\\loadcell test.cpp"
 #if defined(__has_include) && __has_include("HX711.h")
 #include "HX711.h"
 #else

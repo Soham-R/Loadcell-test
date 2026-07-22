@@ -1,0 +1,115 @@
+#include <Arduino.h>
+#line 1 "C:\\CAD\\Summer\\Pre-grinding\\Pre-grinding.ino"
+#include "HX711.h"
+#include <Button.h>
+#include <Servo.h>
+
+#define RELAY_PIN            2
+#define SERVO_PIN            3
+#define MOTOR_BUTTON_PIN     5
+#define LOADCELL_DOUT_PIN    A4
+#define LOADCELL_SCK_PIN     13
+
+Button startStopButton(MOTOR_BUTTON_PIN);
+HX711 hopperScale;
+Servo gateServo;
+
+bool motorNotRunning = true;
+
+// Set your target weight loss (e.g., dispense 250 grams)
+long targetDispenseWeight = 250; 
+
+// CALIBRATION & FILTER SETTINGS
+float calibrationFactor = 55.0; // Your calibrated value
+float alpha = 0.2;              // Low-pass filter smoothing (0.1 - 0.3)
+float filteredWeight = 0.0;
+
+// Servo positions
+int openPosition = 0;
+int closedPosition = 60;
+
+unsigned long startMillis;
+float dispenseDuration;
+
+void setup() {
+  Serial.begin(57600);
+
+  hopperScale.begin(LOADCELL_DOUT_PIN, LOADCELL_SCK_PIN);
+  hopperScale.set_scale(calibrationFactor);
+
+  startStopButton.begin();
+  
+  gateServo.attach(SERVO_PIN);
+  gateServo.write(closedPosition);
+
+  pinMode(RELAY_PIN, OUTPUT);
+  digitalWrite(RELAY_PIN, LOW); // Keep motor off at start
+}
+
+void loop() {
+  // Check for button press or Serial command to trigger dispense cycle
+  if (startStopButton.pressed() || Serial.available() > 0) {
+    if (Serial.available() > 0) {
+      while(Serial.available()) Serial.read(); // Flush serial buffer
+    }
+
+    if (motorNotRunning) {
+      Serial.println(">>> STARTING SUBTRACTIVE DISPENSE CYCLE <<<");
+
+      // 1. Zero/Tare the scale with full fruit load in hopper
+      hopperScale.tare();
+      filteredWeight = 0.0;
+      delay(100);
+
+      // 2. Open shut-off gate & Start auger motor
+      gateServo.write(openPosition);
+      delay(200);
+      digitalWrite(RELAY_PIN, HIGH);
+      
+      startMillis = millis();
+      motorNotRunning = false;
+    } else {
+      // Manual Abort
+      Serial.println(">>> DISPENSE ABORTED MANUALLY <<<");
+      digitalWrite(RELAY_PIN, LOW);
+      gateServo.write(closedPosition);
+      motorNotRunning = true;
+    }
+  }
+
+  // ACTIVE DISPENSING LOOP
+  if (!motorNotRunning) {
+    if (hopperScale.is_ready()) {
+      // get_units(1) returns negative grams as weight leaves the hopper
+      float rawWeight = abs(hopperScale.get_units(1));
+
+      // Apply Exponential Moving Average (IIR Low-Pass Filter)
+      filteredWeight = (alpha * rawWeight) + ((1.0 - alpha) * filteredWeight);
+
+      // Print live stats for Serial Plotter / Monitor
+      Serial.print("Dispensed_g:");
+      Serial.print(filteredWeight, 1);
+      Serial.print("\tTarget_g:");
+      Serial.println(targetDispenseWeight);
+
+      // 3. TARGET REACHED CHECK
+      if (filteredWeight >= targetDispenseWeight) {
+        // Stop auger immediately & close trap door
+        digitalWrite(RELAY_PIN, LOW);
+        gateServo.write(closedPosition);
+        
+        dispenseDuration = (millis() - startMillis) / 1000.0;
+        
+        Serial.println("==========================================");
+        Serial.print("Target reached! Dispensed ");
+        Serial.print(filteredWeight, 1);
+        Serial.print("g in ");
+        Serial.print(dispenseDuration, 2);
+        Serial.println(" seconds.");
+        Serial.println("==========================================");
+
+        motorNotRunning = true;
+      }
+    }
+  }
+}
