@@ -24,8 +24,8 @@ float alpha = 0.08;           // Filter smoothing (0.05 = heavy filtering, 0.4 =
 float filteredDispensedGrams = 0.0;
 
 // Servo positions for shut-off gate
-int openPosition   = 0;
-int closedPosition = 60;
+int openPosition   = 30;
+int closedPosition = 270;
 
 float startMillis;
 float endMillis;
